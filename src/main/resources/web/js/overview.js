@@ -14,26 +14,34 @@ async function showOverview(screen) {
           <a class="btn" href="#import">Import a CSV file</a>
         </div>
       </div>`;
-    screen.querySelector('#load-samples').onclick = event => run(() => busy(event.target, async () => {
-      await loadSampleData();
-      await showOverview(screen);
-    }));
+    screen.querySelector('#load-samples').onclick = function (event) {
+      runWithButton(event.target, async function () {
+        await loadSampleData();
+        await showOverview(screen);
+      });
+    };
     return;
   }
 
   const companies = await loadCompanies();
-  const companyRows = companies.map(c => ({
-    title: esc(c.name),
-    detail: joinFacts([`min CGPA ${twoDecimals(c.minCgpa)}`,
-      `max ${plural(c.maxBacklogs, 'backlog', 'backlogs')}`,
-      c.branches.length ? esc(c.branchesLabel) : 'all branches']),
-    figure: plural(c.seats, 'seat', 'seats'),
-  }));
-  const branchRows = overview.branches.map(b => ({
-    title: esc(b.branch),
-    detail: `${plural(b.count, 'student', 'students')} · best CGPA ${twoDecimals(b.highestCgpa)}`,
-    figure: 'avg ' + twoDecimals(b.averageCgpa),
-  }));
+  const companyRows = [];
+  for (const c of companies) {
+    companyRows.push({
+      title: esc(c.name),
+      detail: joinFacts([`min CGPA ${twoDecimals(c.minCgpa)}`,
+        `max ${plural(c.maxBacklogs, 'backlog', 'backlogs')}`,
+        c.branches.length ? esc(c.branchesLabel) : 'all branches']),
+      figure: plural(c.seats, 'seat', 'seats'),
+    });
+  }
+  const branchRows = [];
+  for (const b of overview.branches) {
+    branchRows.push({
+      title: esc(b.branch),
+      detail: `${plural(b.count, 'student', 'students')} · best CGPA ${twoDecimals(b.highestCgpa)}`,
+      figure: 'avg ' + twoDecimals(b.averageCgpa),
+    });
+  }
   const numberRows = [
     { title: 'Students', figure: summary.totalStudents },
     { title: 'Companies', detail: plural(summary.totalSeats, 'seat', 'seats') + ' in total', figure: summary.totalCompanies },

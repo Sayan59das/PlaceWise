@@ -3,20 +3,21 @@ rem Runs the whole PlaceWise project. Double-click it, or type one of these in a
 rem
 rem   run-placewise.bat            builds the program if needed, starts the website and opens it in the browser
 rem   run-placewise.bat terminal   the same program as a text menu in this window (the backup for a live demo)
-rem   run-placewise.bat test       builds everything and runs ALL tests first (takes a minute or two), then starts the website
+rem   run-placewise.bat test       builds everything and runs ALL tests first (takes about a minute), then starts the website
 rem
 rem Needs a JDK (Java 25 or newer) on the PATH. Data is kept in memory (--no-db), so nothing needs to be installed.
 
 cd /d "%~dp0"
 
-rem Step 1: build. "test" runs every test; otherwise the program is only built when target\placewise.jar is missing.
+rem Step 1: build (build.bat uses only the JDK). "test" runs every test; otherwise the program is only built
+rem when target\placewise.jar is missing.
 if /i "%1"=="test" (
     echo Building and running all tests...
-    call .\mvnw.cmd clean verify
+    call build.bat test
     if errorlevel 1 goto failed
 ) else if not exist target\placewise.jar (
     echo Building PlaceWise for the first time...
-    call .\mvnw.cmd -q package -DskipTests
+    call build.bat
     if errorlevel 1 goto failed
 )
 

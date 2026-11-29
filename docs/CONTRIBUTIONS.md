@@ -11,10 +11,10 @@ Team: **Sayan, Ikjot, Kabir, Manmohit**.
 
 | Member | Main modules (packages / classes) | Syllabus topics to explain | Hours | Commits | Notes |
 |---|---|---|---|---|---|
-| **Sayan** | `concurrent` (`BoundedQueue`, `StartGate`, `ThreadLifecycleDemo`), `drive` (`PlacementDrive`, `CompanyBoard`, `Recruiter`, race demo, `DriveInvariants`), `audit` | threads, `synchronized`, `wait/notify`, race conditions, deadlock, `volatile`, `PriorityQueue` | | | |
-| **Ikjot** | `persistence` (`Repository`, `JdbcRepositoryBase`, `Jdbc*Repository`, `InMemory*Repository`, `Database`, `DbConfig`, `SchemaInitializer`), `schema.sql`, `scripts/mysql-setup.sql` | JDBC, `PreparedStatement`, transactions, generics, abstract classes, exceptions | | | |
-| **Kabir** | `model`, `validation`, `eligibility`, `ranking`, `analytics` (explainer, what-if, summaries) | OOP (interfaces, polymorphism), `Comparable`/`Comparator`, lambdas, streams, `BigDecimal` | | | |
-| **Manmohit** | `ui` (`ConsoleIO`, `MainMenu`, screens), `io` (CSV), `report`, `service`, `Main`, `sample-data/` | strings, `StringBuilder`, file handling (byte and character streams), collections, exceptions, input handling | | | |
+| **Sayan** | threads: `BoundedQueue`, `StartGate`, `ThreadLifecycleDemo`; the drive: `PlacementDrive`, `CompanyBoard`, `Recruiter`, `StudentApplicant`, `WithdrawalWorker`, `ProgressMonitor`, `DriveInvariants`; the race demo: `RaceDemo`, `SeatAllocator`, `SafeSeatAllocator`, `UnsafeSeatAllocator`; `AuditLog` | threads, `synchronized`, `wait/notify`, race conditions, deadlock, `volatile`, `PriorityQueue` | | | |
+| **Ikjot** | storage: `Storage`, `MemoryStorage`, `DatabaseStorage`; `schema.sql`, `scripts/mysql-setup.sql` | JDBC, `PreparedStatement`, transactions, interfaces, exceptions | | | |
+| **Kabir** | data and rules: `Student`, `Company`, `Application`, `EligibilityRule`, `CgpaRule`, `BacklogRule`, `BranchRule`, `EligibilityChecker`, `SortField`, `Insights` (why not, what-if, statistics) | OOP (interfaces, polymorphism), `Comparable`/`Comparator`, lambdas, streams, generics, `BigDecimal` | | | |
+| **Manmohit** | the front-ends and files: `Main`, `PlacementManager`, `MainMenu`, `DriveMenu`, `ReportMenu`, `ConsoleInput`, `CsvFile`, `Report`, the web version (`WebServer`, `WebRoutes`, `Json`, `Form`), `sample-data/` | strings, `StringBuilder`, file handling (byte and character streams), collections, exceptions, input handling | | | |
 
 ## 2. Shared work
 

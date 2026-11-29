@@ -6,11 +6,12 @@ Run from the **project folder** so `sample-data/` is found. No database is neede
 ## Before you start (one minute, off stage)
 
 ```text
-.\mvnw.cmd clean verify          # builds target\placewise.jar and target\lib\ (do this once, beforehand)
+build.bat test                   # builds target\placewise.jar and target\lib\ and runs every test (do this once, beforehand)
 ```
 
-* Open **two terminals** in the project folder. Terminal A is the demo. In terminal B, at the start of the demo, run
-  `.\mvnw.cmd clean verify` so the real test report is ready for the last minute.
+* Open **two terminals** in the project folder. Terminal B is the one where you ran `build.bat test`: leave its last
+  lines on screen for the final minute. Terminal A is the demo. (Do not build while the demo runs: the running
+  program keeps `target\placewise.jar` open, so the build could not replace it.)
 * Start the demo in terminal A:
 
 ```text
@@ -202,13 +203,12 @@ Audit log backed up to ...\audit-backup.log
 
 ## 4:40 - 5:00  Test report
 
-Switch to terminal B (started at 0:00). Show the final lines and the coverage page:
+Switch to terminal B (where `build.bat test` ran before the demo). Show the final lines:
 
 ```text
-Tests run: <N>, Failures: 0, Errors: 0, Skipped: 0
-All coverage checks have been met.
+Tests run: 394, Failures: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
-Open `target\site\jacoco\index.html`. **Say:** "The real numbers are in `docs/TEST_EVIDENCE.md`: all tests green, 80% line-coverage gate on
-`eligibility`, `ranking`, `analytics` and `drive`, concurrency tests repeated, and a mutation check that breaks the code on purpose."
+**Say:** "The real numbers are in `docs/TEST_EVIDENCE.md`: all 394 tests green, high line coverage on the rule and drive
+classes, concurrency tests repeated, and a mutation check that breaks the code on purpose."

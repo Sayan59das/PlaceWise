@@ -4,13 +4,24 @@
 let driveTab = 'drive';
 
 async function showDrive(screen) {
-  const tabs = [['drive', 'Placement drive'], ['race', 'Race condition'], ['lifecycle', 'Thread lifecycle']];
-  const buttons = tabs.map(([id, label]) =>
-    `<button class="btn" data-tab="${id}" aria-pressed="${driveTab === id}">${label}</button>`).join('');
+  const tabs = [
+    { id: 'drive', label: 'Placement drive' },
+    { id: 'race', label: 'Race condition' },
+    { id: 'lifecycle', label: 'Thread lifecycle' },
+  ];
+  let buttons = '';
+  for (const tab of tabs) {
+    buttons += `<button class="btn" data-tab="${tab.id}" aria-pressed="${driveTab === tab.id}">${tab.label}</button>`;
+  }
   screen.innerHTML = titleRow('Placement drive',
     `<div class="segmented" role="group" aria-label="Demo">${buttons}</div>`) + '<div id="drive-body"></div>';
   for (const button of screen.querySelectorAll('[data-tab]')) {
-    button.onclick = () => { driveTab = button.dataset.tab; run(() => showDrive(screen)); };
+    button.onclick = function () {
+      driveTab = button.dataset.tab;
+      run(function () {
+        return showDrive(screen);
+      });
+    };
   }
   if (driveTab === 'drive') {
     showDriveForm();
@@ -45,19 +56,19 @@ function showDriveForm() {
   const sizeInputs = form.querySelectorAll('[name="students"], [name="companies"], [name="seats"]');
   // with stored data the sizes come from the data itself, so those boxes are switched off
   for (const radio of form.querySelectorAll('[name="source"]')) {
-    radio.onchange = () => {
+    radio.onchange = function () {
       for (const input of sizeInputs) {
         input.disabled = form.source.value === 'stored';
       }
     };
   }
-  form.onsubmit = event => {
+  form.onsubmit = function (event) {
     event.preventDefault();
-    run(() => busy(form.querySelector('[type="submit"]'), async () => {
+    runWithButton(form.querySelector('[type="submit"]'), async function () {
       const path = form.source.value === 'stored' ? '/api/drive/stored' : '/api/drive/generated';
       const result = await api('POST', path, new FormData(form));
       document.getElementById('drive-result').innerHTML = driveResult(result);
-    }));
+    });
   };
 }
 
@@ -72,15 +83,27 @@ function driveResult(d) {
       <li><b>${d.placedStudents}</b> students placed</li>
       <li><b>${d.recruiters}</b> recruiter threads, ${d.elapsedMs} ms</li>
     </ul>`;
-  const verdict = d.violations.length === 0
-    ? `<p class="verdict">All invariants hold: no company over its seats, nobody selected twice, every application
-         has one final status, only eligible students selected, the waitlist never outranks the selected.</p>`
-    : `<p class="verdict bad">Invariant violations:</p><ul>${d.violations.map(v => `<li>${esc(v)}</li>`).join('')}</ul>`;
-  const progress = d.progress.length
-    ? `<h2 class="section-title">What the progress-monitor thread printed</h2><pre class="log">${esc(d.progress.join('\n'))}</pre>`
-    : '';
+  let verdict;
+  if (d.violations.length === 0) {
+    verdict = `<p class="verdict">All invariants hold: no company over its seats, nobody selected twice, every application
+         has one final status, only eligible students selected, the waitlist never outranks the selected.</p>`;
+  } else {
+    let items = '';
+    for (const violation of d.violations) {
+      items += `<li>${esc(violation)}</li>`;
+    }
+    verdict = `<p class="verdict bad">Invariant violations:</p><ul>${items}</ul>`;
+  }
+  let progress = '';
+  if (d.progress.length > 0) {
+    progress = `<h2 class="section-title">What the progress-monitor thread printed</h2><pre class="log">${esc(d.progress.join('\n'))}</pre>`;
+  }
+  let boards = '';
+  for (const board of d.boards) {
+    boards += seatSide(board);
+  }
   return facts + verdict + `<p class="note">${esc(d.persistence)}</p>`
-    + `<h2 class="section-title">Seats per company</h2><div class="sides">${d.boards.map(seatSide).join('')}</div>`
+    + `<h2 class="section-title">Seats per company</h2><div class="sides">${boards}</div>`
     + progress;
 }
 
@@ -97,17 +120,26 @@ function seatSide(board) {
       seatRows.push({ title: 'Open seat', pencil: true });
     }
   }
-  const waitRows = board.waitlisted.slice(0, WAITLIST_SHOWN).map(s => ({
-    title: esc(s.name), detail: `${esc(s.rollNo)} · ${esc(s.branch)}`, figure: twoDecimals(s.cgpa), pencil: true,
-  }));
+  const waitRows = [];   // only the first few waiting students are shown
+  for (let i = 0; i < board.waitlisted.length && i < WAITLIST_SHOWN; i++) {
+    const s = board.waitlisted[i];
+    waitRows.push({
+      title: esc(s.name), detail: `${esc(s.rollNo)} · ${esc(s.branch)}`, figure: twoDecimals(s.cgpa), pencil: true,
+    });
+  }
   const hidden = board.waitlisted.length - waitRows.length;
-  const waitlist = waitRows.length
-    ? '<p class="tape-end">end of seats · waitlist</p>' + tapeSide(null, '', waitRows, '')
-    : '';
+  let waitlist = '';
+  if (waitRows.length > 0) {
+    waitlist = '<p class="tape-end">end of seats · waitlist</p>' + tapeSide(null, '', waitRows, '');
+  }
+  let more = '';
+  if (hidden > 0) {
+    more = `<p class="more">and ${hidden} more on the waitlist</p>`;
+  }
   return `<div class="side">
       ${tapeSide(esc(board.company), `${board.selected.length} of ${board.seats} seats`, seatRows, '')}
       ${waitlist}
-      ${hidden > 0 ? `<p class="more">and ${hidden} more on the waitlist</p>` : ''}
+      ${more}
     </div>`;
 }
 
@@ -124,9 +156,9 @@ function showRaceForm() {
     </form>
     <div id="race-result"></div>`;
   const form = document.getElementById('race-form');
-  form.onsubmit = event => {
+  form.onsubmit = function (event) {
     event.preventDefault();
-    run(() => busy(form.querySelector('[type="submit"]'), async () => {
+    runWithButton(form.querySelector('[type="submit"]'), async function () {
       const r = await api('POST', '/api/drive/race', new FormData(form));
       const scale = Math.max(r.unsafeGranted, r.safeGranted, r.totalSeats);
       const raceShown = r.unsafeOversold > 0 && r.safeOversold === 0;
@@ -141,7 +173,7 @@ function showRaceForm() {
         <p class="verdict${raceShown ? '' : ' bad'}">${raceShown
           ? 'Same workload, different result: that is a race condition, and the lock cures it.'
           : 'No oversell showed up this time. Raise the pause or the thread count and run again.'}</p>`;
-    }));
+    });
   };
 }
 
@@ -172,10 +204,15 @@ function showLifecycle() {
     </div>
     <div id="lifecycle-result"></div>`;
   const button = document.getElementById('lifecycle-run');
-  button.onclick = () => run(() => busy(button, async () => {
-    const answer = await api('POST', '/api/drive/lifecycle');
-    const rows = answer.states.map(s => ({ title: esc(s.state), detail: esc(s.meaning) }));
-    document.getElementById('lifecycle-result').innerHTML =
-      tapeSide('States seen, in order', plural(rows.length, 'state', 'states'), rows, '');
-  }));
+  button.onclick = function () {
+    runWithButton(button, async function () {
+      const answer = await api('POST', '/api/drive/lifecycle');
+      const rows = [];
+      for (const s of answer.states) {
+        rows.push({ title: esc(s.state), detail: esc(s.meaning) });
+      }
+      document.getElementById('lifecycle-result').innerHTML =
+        tapeSide('States seen, in order', plural(rows.length, 'state', 'states'), rows, '');
+    });
+  };
 }

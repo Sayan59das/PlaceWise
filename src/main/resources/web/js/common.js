@@ -17,7 +17,7 @@ async function api(method, path, values = {}) {
     } else {
       response = await fetch(path, { method: 'POST', headers: { 'X-PlaceWise': '1' }, body: params });
     }
-  } catch {
+  } catch (error) {
     throw new Error('Cannot reach the PlaceWise server. Is it still running in the terminal?');
   }
   const answer = await response.json();
@@ -57,12 +57,16 @@ async function loadSampleData() {
 
 // Makes text safe to put inside HTML: a name such as "<b>Ann</b>" is shown as text, never run as code.
 function esc(value) {
-  return String(value ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
+  if (value === null || value === undefined) {
+    return '';
+  }
+  let text = String(value);
+  text = text.replaceAll('&', '&amp;');
+  text = text.replaceAll('<', '&lt;');
+  text = text.replaceAll('>', '&gt;');
+  text = text.replaceAll('"', '&quot;');
+  text = text.replaceAll("'", '&#39;');
+  return text;
 }
 
 // "1 company", "5 companies".
@@ -82,22 +86,51 @@ function titleRow(title, controls = '') {
 
 // A drop-down of students; the remembered one is selected (or the first one).
 function studentPicker(students) {
-  if (!students.some(s => s.rollNo === remembered.rollNo)) {
-    remembered.rollNo = students.length ? students[0].rollNo : '';
+  let stillThere = false;
+  for (const s of students) {
+    if (s.rollNo === remembered.rollNo) {
+      stillThere = true;
+    }
   }
-  const options = students.map(s =>
-    `<option value="${esc(s.rollNo)}" ${s.rollNo === remembered.rollNo ? 'selected' : ''}>`
-    + `${esc(s.rollNo)} · ${esc(s.name)}</option>`).join('');
+  if (!stillThere) {
+    remembered.rollNo = '';
+    if (students.length > 0) {
+      remembered.rollNo = students[0].rollNo;
+    }
+  }
+  let options = '';
+  for (const s of students) {
+    let selected = '';
+    if (s.rollNo === remembered.rollNo) {
+      selected = 'selected';
+    }
+    options += `<option value="${esc(s.rollNo)}" ${selected}>${esc(s.rollNo)} · ${esc(s.name)}</option>`;
+  }
   return `<label class="field">Student<select id="pick-student">${options}</select></label>`;
 }
 
 // A drop-down of companies; the remembered one is selected (or the first one).
 function companyPicker(companies) {
-  if (!companies.some(c => String(c.id) === remembered.companyId)) {
-    remembered.companyId = companies.length ? String(companies[0].id) : '';
+  let stillThere = false;
+  for (const c of companies) {
+    if (String(c.id) === remembered.companyId) {
+      stillThere = true;
+    }
   }
-  const options = companies.map(c =>
-    `<option value="${c.id}" ${String(c.id) === remembered.companyId ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
+  if (!stillThere) {
+    remembered.companyId = '';
+    if (companies.length > 0) {
+      remembered.companyId = String(companies[0].id);
+    }
+  }
+  let options = '';
+  for (const c of companies) {
+    let selected = '';
+    if (String(c.id) === remembered.companyId) {
+      selected = 'selected';
+    }
+    options += `<option value="${c.id}" ${selected}>${esc(c.name)}</option>`;
+  }
   return `<label class="field">Company<select id="pick-company">${options}</select></label>`;
 }
 
@@ -106,17 +139,34 @@ function onPick(screen, update) {
   const student = screen.querySelector('#pick-student');
   const company = screen.querySelector('#pick-company');
   if (student) {
-    student.onchange = () => { remembered.rollNo = student.value; run(update); };
+    student.onchange = function () {
+      remembered.rollNo = student.value;
+      run(update);
+    };
   }
   if (company) {
-    company.onchange = () => { remembered.companyId = company.value; run(update); };
+    company.onchange = function () {
+      remembered.companyId = company.value;
+      run(update);
+    };
   }
 }
 
 // Joins short facts with a dot between them. A line may break BETWEEN facts but never inside one,
 // and the dot stays at the end of a line instead of starting the next one.
 function joinFacts(parts) {
-  return parts.map((part, i) => `<span class="part">${part}${i < parts.length - 1 ? ' ·' : ''}</span>`).join(' ');
+  let html = '';
+  for (let i = 0; i < parts.length; i++) {
+    let dot = '';
+    if (i < parts.length - 1) {
+      dot = ' ·';
+    }
+    if (i > 0) {
+      html += ' ';
+    }
+    html += `<span class="part">${parts[i]}${dot}</span>`;
+  }
+  return html;
 }
 
 // The fixed figures of a student, always in the same order on every screen.
@@ -145,16 +195,54 @@ function mark(text, failed) {
 // caller has already made safe with esc(). gap = red figure, pencil = tentative (grey) row.
 // heading = null draws the list without a heading.
 function tapeSide(heading, countText, rows, emptyText, numbered = true) {
-  const tracks = rows.map((row, i) => `
-    <li class="track${row.pencil ? ' pencil' : ''}" style="--i:${i}">
-      ${numbered ? `<span class="no">${String(row.no ?? i + 1).padStart(2, '0')}</span>` : ''}
-      <span class="title">${row.title}${row.detail ? `<small>${row.detail}</small>` : ''}</span>
-      <span class="figure${row.gap ? ' gap' : ''}">${row.figure ?? ''}</span>
-    </li>`).join('');
-  const list = rows.length
-    ? `<ol class="tracks ink-in${numbered ? '' : ' plain'}">${tracks}</ol>`
-    : `<p class="empty">${emptyText}</p>`;
-  const head = heading === null ? '' : `<h2 class="side-head"><span>${heading}</span><span>${countText}</span></h2>`;
+  let tracks = '';
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    let rowClass = 'track';
+    if (row.pencil) {
+      rowClass = 'track pencil';
+    }
+    let number = '';
+    if (numbered) {
+      let n = i + 1;
+      if (row.no !== undefined && row.no !== null) {
+        n = row.no;
+      }
+      number = `<span class="no">${String(n).padStart(2, '0')}</span>`;
+    }
+    let detail = '';
+    if (row.detail) {
+      detail = `<small>${row.detail}</small>`;
+    }
+    let gap = '';
+    if (row.gap) {
+      gap = ' gap';
+    }
+    let figure = '';
+    if (row.figure !== undefined && row.figure !== null) {
+      figure = row.figure;
+    }
+    tracks += `
+    <li class="${rowClass}" style="--i:${i}">
+      ${number}
+      <span class="title">${row.title}${detail}</span>
+      <span class="figure${gap}">${figure}</span>
+    </li>`;
+  }
+
+  let list = `<p class="empty">${emptyText}</p>`;
+  if (rows.length > 0) {
+    let listClass = 'tracks ink-in';
+    if (!numbered) {
+      listClass = 'tracks ink-in plain';
+    }
+    list = `<ol class="${listClass}">${tracks}</ol>`;
+  }
+
+  let head = '';
+  if (heading !== null) {
+    head = `<h2 class="side-head"><span>${heading}</span><span>${countText}</span></h2>`;
+  }
   return `<section class="side">${head}${list}</section>`;
 }
 
@@ -163,10 +251,12 @@ function needData(screen, title) {
   screen.innerHTML = titleRow(title) + `
     <p class="empty">This screen needs students and companies first.</p>
     <button class="btn primary" id="need-data">Load the sample data</button>`;
-  screen.querySelector('#need-data').onclick = () => run(async () => {
-    await loadSampleData();
-    route();   // draw the screen again, now with data
-  });
+  screen.querySelector('#need-data').onclick = function () {
+    run(async function () {
+      await loadSampleData();
+      route();   // draw the screen again, now with data
+    });
+  };
 }
 
 // ---------- Buttons ----------
@@ -180,17 +270,20 @@ function confirmThen(button, action) {
   const label = button.textContent;
   button.classList.add('confirm');
   button.textContent = 'Sure? Click again';
-  setTimeout(() => {
+  setTimeout(function () {
     button.classList.remove('confirm');
     button.textContent = label;
   }, 4000);
 }
 
-// Disables a button while its action runs, so a slow action cannot be started twice.
-async function busy(button, action) {
+// Runs an action while its button is disabled (so a slow action cannot be started twice).
+// If anything goes wrong, the error is shown.
+async function runWithButton(button, action) {
   button.disabled = true;
   try {
     await action();
+  } catch (error) {
+    showError(error);
   } finally {
     button.disabled = false;
   }
@@ -213,14 +306,25 @@ function showBox(text, problems, isError) {
   const box = document.getElementById('message');
   box.className = isError ? 'message error' : 'message';
   box.setAttribute('role', isError ? 'alert' : 'status');
-  const list = problems.length ? '<ul>' + problems.map(p => `<li>${esc(p)}</li>`).join('') + '</ul>' : '';
+  let list = '';
+  if (problems.length > 0) {
+    list = '<ul>';
+    for (const problem of problems) {
+      list += `<li>${esc(problem)}</li>`;
+    }
+    list += '</ul>';
+  }
   const hint = isError ? '<p class="hint">Click here to close.</p>' : '';
   box.innerHTML = `<p>${esc(text)}</p>${list}${hint}`;
   box.hidden = false;
-  box.onclick = () => { box.hidden = true; };
+  box.onclick = function () {
+    box.hidden = true;
+  };
   clearTimeout(messageTimer);
   if (!isError) {
     // a success message fades away by itself; an error stays until it is clicked, so it can be explained
-    messageTimer = setTimeout(() => { box.hidden = true; }, 8000);
+    messageTimer = setTimeout(function () {
+      box.hidden = true;
+    }, 8000);
   }
 }

@@ -12,18 +12,22 @@ Set-Location $root
 $passed = 0
 $failed = 0
 $testsPerRun = 0
-New-Item -ItemType Directory -Force -Path target | Out-Null
 for ($i = 1; $i -le $Runs; $i++) {
-  $log = "target\loop-run.txt"
+  # the log goes to the temp folder, because build.bat starts by deleting target\
+  $log = Join-Path $env:TEMP "placewise-loop-run.txt"
   # via cmd.exe so PowerShell 5.1 does not treat the test JVM's stderr as an error
-  cmd /c ".\mvnw.cmd -o test -Dgroups=concurrency > $log 2>&1"
+  cmd /c ".\build.bat test --tag concurrency > ""$log"" 2>&1"
   $code = $LASTEXITCODE
-  $output = [IO.File]::ReadAllText((Join-Path $root $log))
-  $summary = [regex]::Matches($output, 'Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)\r?\n') | Select-Object -Last 1
+  $output = [IO.File]::ReadAllText($log)
+  $summary = [regex]::Matches($output, 'Tests run: (\d+), Failures: (\d+), Skipped: (\d+)') | Select-Object -Last 1
   if ($code -eq 0) { $passed++ } else { $failed++ }
   if ($summary) { $testsPerRun = $summary.Groups[1].Value }
   Write-Host ("run {0,3}/{1}: {2}  ({3} tests)" -f $i, $Runs, $(if ($code -eq 0) { 'PASS' } else { 'FAIL' }), $testsPerRun)
-  if ($code -ne 0) { Copy-Item $log "target\loop-failure-$i.txt" }
+  if ($code -ne 0) {
+    $copy = Join-Path $env:TEMP "placewise-loop-failure-$i.txt"
+    Copy-Item $log $copy
+    Write-Host "           the output of the failed run is in $copy"
+  }
 }
 $rate = [math]::Round(100.0 * $passed / $Runs, 1)
 $line = "Concurrency loop: $passed/$Runs runs passed ($rate%), $testsPerRun tests per run, $($passed * [int]$testsPerRun) test executions green."

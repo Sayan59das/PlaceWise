@@ -1,9 +1,10 @@
 # PlaceWise - Student Placement Eligibility Checker
 
-Java 25 / Maven / plain JDBC console application (course project 25CSE0202, Chitkara University).
+Java 25 / plain JDBC console application (course project 25CSE0202, Chitkara University). No build tool is
+needed: `build.bat` uses only the JDK.
 
 ```text
-.\mvnw.cmd clean verify                       # build + 507 tests + coverage gate   (Linux/macOS: ./mvnw clean verify)
+build.bat test                                  # build + all 394 tests   (Linux/macOS: sh build.sh test)
 java -jar target\placewise.jar --no-db          # terminal menu, without a database (the backup for a live demo)
 java -jar target\placewise.jar --no-db --web    # browser version: open http://localhost:8080/ (Enter stops it)
 run-placewise.bat                               # Windows shortcut: builds if needed, starts the website, opens the browser

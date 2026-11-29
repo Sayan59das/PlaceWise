@@ -2,59 +2,56 @@
 
 ## 1. Components
 
-Dependencies point downwards: the menu knows the services, the services know the domain and the repositories, and
-the domain knows nothing about the outside world (no I/O, no database, no threads).
+All the code is in **one package**, `com.placewise` (49 plain classes). The screens only ask questions and print
+answers; `PlacementManager` does the work; the rule classes decide; `Storage` keeps the data.
 
 ```mermaid
 flowchart TD
-    UI["ui<br/>ConsoleIO, MainMenu, Menu + 8 screens"]
-    WEB["web (--web)<br/>WebServer, ApiRoutes, JsonViews,<br/>Json, Form, StaticFiles"]
+    MAIN["Main<br/>options, opens the storage, starts a front-end"]
+    UI["terminal<br/>MainMenu, DriveMenu, ReportMenu, ConsoleInput"]
+    WEB["browser version (--web)<br/>WebServer, WebRoutes, Json, Form"]
     PAGE["browser page<br/>HTML, CSS, JavaScript"]
-    SVC["service<br/>AppContext, Student / Company / Eligibility /<br/>Listing / Import / Report / Drive services"]
-    ELIG["eligibility<br/>EligibilityRule, Cgpa/Backlog/BranchRule,<br/>EligibilityChecker"]
-    RANK["ranking<br/>StudentRanking, StudentSort"]
-    ANA["analytics<br/>StudentAnalytics, WhyNotEligibleExplainer,<br/>WhatIfSimulator"]
-    DRIVE["drive<br/>PlacementDrive, CompanyBoard, Recruiter,<br/>StudentApplicant, RaceDemo, DriveInvariants"]
-    CONC["concurrency<br/>BoundedQueue&lt;T&gt;, StartGate,<br/>ThreadLifecycleDemo"]
-    VAL["validation<br/>Student/CompanyValidator, Range"]
-    MODEL["model (records)<br/>Student, Company, Application"]
-    REPO["storage<br/>Repository&lt;T,ID&gt; interfaces"]
-    JDBC["Jdbc*Repository<br/>(JdbcRepositoryBase)"]
-    MEM["InMemory*Repository"]
+    MGR["PlacementManager<br/>students, companies, checks, lists,<br/>import, reports, drives, audit"]
+    ELIG["rules<br/>EligibilityRule, Cgpa/Backlog/BranchRule,<br/>EligibilityChecker, Student.compareTo (ranking)"]
+    INS["Insights<br/>why not eligible, what-if, statistics"]
+    DRIVE["placement drive<br/>PlacementDrive, CompanyBoard, Recruiter,<br/>StudentApplicant, WithdrawalWorker, DriveInvariants"]
+    CONC["threads<br/>BoundedQueue&lt;T&gt;, StartGate, RaceDemo,<br/>ThreadLifecycleDemo"]
+    MODEL["data<br/>Student, Company, Application"]
+    STORE["Storage (interface)"]
+    MEM["MemoryStorage"]
+    JDBC["DatabaseStorage (JDBC)"]
     DB[("MySQL 8<br/>(H2 in tests)")]
-    IO["csv<br/>CsvLine, CsvImporter&lt;T&gt;,<br/>StudentCsv, CompanyCsv"]
-    REP["report<br/>Table, ReportRenderer (abstract),<br/>Text / Csv renderers"]
-    AUD["audit<br/>FileAuditLog, AuditBackup"]
+    IO["CsvFile, CsvRow, ImportSummary"]
+    REP["Report (text and CSV)"]
+    AUD["AuditLog"]
 
-    UI --> SVC
+    MAIN --> UI
+    MAIN --> WEB
     PAGE -->|"HTTP + JSON"| WEB
-    WEB --> SVC
-    SVC --> VAL
-    SVC --> ELIG
-    SVC --> RANK
-    SVC --> ANA
-    SVC --> DRIVE
-    SVC --> IO
-    SVC --> REP
-    SVC --> REPO
+    UI --> MGR
+    WEB --> MGR
+    MGR --> ELIG
+    MGR --> INS
+    MGR --> DRIVE
+    MGR --> IO
+    MGR --> REP
+    MGR --> STORE
+    MGR --> AUD
     DRIVE --> CONC
     DRIVE --> ELIG
-    DRIVE --> RANK
-    ANA --> ELIG
-    ELIG --> MODEL
-    RANK --> MODEL
-    REPO --> JDBC
-    REPO --> MEM
-    JDBC --> DB
-    SVC --> AUD
     DRIVE --> AUD
+    INS --> ELIG
+    ELIG --> MODEL
+    STORE --> MEM
+    STORE --> JDBC
+    JDBC --> DB
 ```
 
-`AppContext` is the composition root: with a `Database` it wires the JDBC repositories, without one the in-memory
-repositories. Nothing above the repository interfaces can tell which one it got.
+`Main` picks the storage once: `MemoryStorage` for `--no-db` (or when there is no `db.properties`), otherwise
+`DatabaseStorage`. Nothing else can tell which one it got, because everything uses the `Storage` interface.
 
-The terminal menu (`ui`) and the browser version (`web`) are two front-ends over the **same** services: neither contains
-a business rule, so they cannot disagree (section 8).
+The terminal menu and the browser version are two front-ends over the **same** `PlacementManager`: neither contains a
+business rule, so they cannot disagree (section 8).
 
 ## 2. One application inside the placement drive
 
@@ -67,7 +64,7 @@ sequenceDiagram
     participant R as recruiter-K thread
     participant E as EligibilityChecker
     participant B as CompanyBoard (its own lock)
-    participant A as FileAuditLog
+    participant A as AuditLog
 
     S->>G: awaitOpen() - waits until main opens the gate
     S->>A: log(APPLICATION)
@@ -109,20 +106,20 @@ CGPA is a `BigDecimal` with two decimals. Equality passes, one hundredth below f
 (never `equals`, because `7.5` and `7.50` are different `BigDecimal`s but the same grade).
 `EligibilityChecker.check` runs every rule in a plain loop and does not stop at the first failure, so every reason is kept.
 
-**Ranking** (`StudentRanking.ORDER`), strict total order:
+**Ranking** (`Student.compareTo`, the natural order of a student), strict total order:
 
 1. CGPA, **higher** first
 2. **fewer** active backlogs
 3. name, ignoring case
 4. roll number (unique, so two different students can never tie)
 
-`rank()` numbers 1..n; `top(n)` is `limit(n)`; `page(p, size)` is `skip((p-1)*size).limit(size)` and keeps the global rank
-numbers on later pages.
+`Collections.sort(list)` ranks a list. In `PlacementManager`, `top(n)` is `limit(n)` and `page(p, size)` is
+`skip((p-1)*size).limit(size)`; the screens number page `p` from `(p-1)*size + 1`, so the ranks stay global.
 
 **Explainer**: for every rejecting company it reports the exact gap: CGPA shortfall (`company.min - student.cgpa`),
 backlog excess (`student.backlogs - company.max`), and a blocked branch, e.g. `Needs +0.70 CGPA and 1 fewer backlog`.
-**What-if**: builds a *copy* of the student (`withCgpa`, `withActiveBacklogs`; CGPA capped at 10.00, backlogs floored at 0)
-and asks the same checker about it; the stored student is never touched because `Student` is immutable.
+**What-if** (`Insights.improved`): builds a *new* `Student` with the higher CGPA (capped at 10.00) and fewer backlogs
+(floored at 0) and asks the same checker about it; the stored student is never touched because a `Student` never changes.
 
 ## 4. Seat allocation and why it is correct
 
@@ -143,7 +140,7 @@ the newcomer is weaker than everyone selected, so waitlisting keeps the invarian
 applicant and promotes the best waitlisted one, which again leaves the best `seats` of those remaining.
 
 Consequence: **the final allocation depends only on the set of applications and withdrawals, not on thread timing.**
-That is why the tests can compare every run with a naive "sort and take the top `seats`" reference (`DriveFixtures.expectedAllocation`).
+That is why the tests can compare every run with a naive "sort and take the top `seats`" reference (`PlacementDriveTest.assertCorrect`).
 `DriveInvariants` additionally checks: seats never exceeded; no seat free while someone waits; waitlist never outranks
 selected; nobody selected twice for a company; no application left in `APPLIED`; only eligible students hold seats;
 statuses and boards agree.
@@ -152,11 +149,11 @@ statuses and boards agree.
 
 | Lock | Guards | Held only inside | Calls out while held? |
 |---|---|---|---|
-| `CompanyBoard.lock` (one per company) | both priority queues, `seenStudents`, statuses of its applications | `admit`, `withdraw`, `snapshot`, `selectedCount` | never |
+| `CompanyBoard.lock` (one per company) | both priority queues, `seenStudents`, statuses of its applications | `admit`, `withdraw`, `getSelected`, `getWaitlisted`, `selectedCount` | never |
 | `BoundedQueue` monitor | `items`, `closed` | `put`, `take`, `close`, `size`, `isClosed` (`wait()` releases it) | never |
 | `StartGate` monitor | `open` | `open`, `awaitOpen` | never |
-| `FileAuditLog` monitor | writer, `closed` | `log`, `close` | file I/O only |
-| `ProgressCounter` monitor | two counters | tiny methods | never |
+| `AuditLog` monitor | writer, `closed` | `log`, `close` | file I/O only |
+| `ProgressMonitor` monitor | two counters | tiny methods | never |
 | `SafeSeatAllocator.locks[i]` | `remaining[i]` | `tryAllocate`, `seatsLeft` | only the demo's simulated slow work (`sleep`), no other lock |
 
 **Rule:** no thread ever *requests* a lock while *holding* another one. A deadlock needs a cycle of threads each holding
@@ -222,43 +219,45 @@ erDiagram
 Indexes: `students(branch, cgpa)` (a branch's students by CGPA) and `applications(company_id, status)` (seat counts per
 company). `CHECK` constraints repeat the validation rules in the database as a second line of defence.
 
-* `Repository<T, ID>` is generic. `JdbcRepositoryBase` is a small abstract parent with helpers (`connect`,
-  `failure`, `rollback`, `isDuplicateKey`); each `Jdbc*Repository` writes its own SQL with plain JDBC code.
-* **PreparedStatement only**, including the DDL in `SchemaInitializer`. User text is never part of the SQL string.
+* `Storage` is an interface with two classes: `MemoryStorage` (maps in RAM) and `DatabaseStorage` (plain JDBC). The
+  same contract tests run against both. One difference is kept on purpose: the database removes a deleted student's
+  applications (`ON DELETE CASCADE`), the memory version keeps them.
+* **PreparedStatement only**, including the DDL that `DatabaseStorage.createTables` runs from `schema.sql`. User text is
+  never part of the SQL string.
 * Transactions are written out where they are used: `setAutoCommit(false)`, run, `commit()`; on failure `rollback()`
   (a failing rollback is attached as *suppressed*, not lost); auto-commit is switched back on in `finally`. The student
-  batch import (`JdbcStudentRepository.saveAll`), company save/update and `replaceAll` of applications do this; a bad
+  batch import (`addStudents`), saving/updating a company with its branch rows, and `replaceApplications` do this; a bad
   row rolls the whole batch back.
 * Every operation opens its own connection in a try-with-resources block (no shared connection to corrupt or leak);
   the tests count opened vs closed connections and require zero left open.
-* SQL errors become `PersistenceException`; a duplicate key (H2 `23505`, MySQL `23000`/1062) becomes
-  `DuplicateRollNoException` or `InvalidCompanyException`.
+* SQL errors become a `PlaceWiseException` with a readable message; a duplicate key (H2 `23505`, MySQL `23000`/1062)
+  becomes "Roll number already exists: ..." or "Invalid company: Company name already exists: ...".
 
 ## 8. The web layer (`--web`)
 
 ```text
-browser page (src/main/resources/web)            Java (package com.placewise.web)
+browser page (src/main/resources/web)            Java
   js/*.js  --fetch /api/...  (GET or POST)-->     WebServer   (JDK com.sun.net.httpserver, localhost only)
-                                                    |  /api/*  -> ApiRoutes.handle("GET /api/students", form)
-                                                    |            -> the same services the terminal menu calls
-                                                    |            -> JsonViews turns the answer into maps -> Json writes text
-  <-- JSON  {"students":[...]}                      |  anything else -> StaticFiles (index.html, style.css, js, font)
+                                                    |  /api/*  -> WebRoutes.handle("GET /api/students", form)
+                                                    |            -> the same PlacementManager the terminal menu calls
+                                                    |            -> maps and lists -> Json writes text
+  <-- JSON  {"students":[...]}                      |  anything else -> WebServer.FileHandler (index.html, style.css, js, font)
 ```
 
 * **One request at a time.** `setExecutor(null)` makes the server handle each request on its own single thread, in
-  order, so two clicks can never change the (not thread-safe) services at the same moment. The threads of a placement
-  drive still run inside one request and finish before it answers.
-* **`ApiRoutes` is the whole API at a glance:** one `switch` on `"METHOD /path"`, one small method per page action. Each
-  method reads the values with `Form` (the web twin of `ConsoleIO`: it turns text into numbers and says clearly what is
-  wrong), calls a service, and returns plain maps and lists. `GET` only reads; every change is a `POST`.
+  order, so two clicks can never change the data at the same moment. The threads of a placement drive still run inside
+  one request and finish before it answers.
+* **`WebRoutes` is the whole API at a glance:** one `switch` on `"METHOD /path"`, one small method per page action. Each
+  method reads the values with `Form` (the web twin of `ConsoleInput`: it turns text into numbers and says clearly what
+  is wrong), calls `PlacementManager`, and returns plain maps and lists. `GET` only reads; every change is a `POST`.
 * **Errors are values, not crashes.** A `PlaceWiseException` or a bad value becomes status 400 and
-  `{"error": "...", "problems": [...]}` (the validators list *every* broken rule); the page shows it and the user can
-  try again, exactly as the terminal menu prints `Error: ...` and carries on. An unexpected exception becomes a 500 and is
-  logged, never a hung request.
+  `{"error": "...", "problems": [...]}` (an invalid student or company lists *every* broken rule); the page shows it
+  and the user can try again, exactly as the terminal menu prints `Error: ...` and carries on. An unexpected exception
+  becomes a 500 and is logged, never a hung request.
 * **Safe by construction.** It binds to the loopback address only. A `POST` without the page's own `X-PlaceWise`
-  header is refused, so a web page on another site cannot change data behind the user's back. Static files are served
-  only for names matching a strict pattern (`/js/name.js`), so `../` can never leave the web folder. The page puts every
-  value into HTML through one `esc()` helper, so a student named `<b>x</b>` is shown as text. Imports and exports always
-  use fixed names inside the data folder: the page never chooses a path on the computer.
-* **Why no framework.** `Json` is under 100 lines and `Form` about 150: enough for six kinds of value, with no
+  header is refused, so a web page on another site cannot change data behind the user's back. Files of the page are
+  served only for names matching a strict pattern (`/js/name.js`), so `../` can never leave the web folder. The page puts
+  every value into HTML through one `esc()` helper, so a student named `<b>x</b>` is shown as text. Imports and exports
+  always use fixed names inside the data folder: the page never chooses a path on the computer.
+* **Why no framework.** `Json` and `Form` are under 100 lines of code each: enough for six kinds of value, with no
   dependency to explain. The page is plain HTML, CSS and JavaScript with no build step.

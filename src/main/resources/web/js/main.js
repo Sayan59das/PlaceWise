@@ -34,27 +34,28 @@ function route() {
   document.getElementById('message').hidden = true;   // an old message belongs to the old screen
   const screen = document.getElementById('screen');
   screen.innerHTML = '';
-  run(() => SCREENS[name](screen));
+  run(function () {
+    return SCREENS[name](screen);
+  });
 }
 
-window.addEventListener('hashchange', () => {
+window.addEventListener('hashchange', function () {
   route();
   document.getElementById('screen').focus();   // keyboard and screen-reader users land on the new screen
 });
 
-document.addEventListener('keydown', event => {
+document.addEventListener('keydown', function (event) {
   const typing = event.target.closest('input, select, textarea');
   if (typing || event.ctrlKey || event.altKey || event.metaKey) {
     return;
   }
-  const index = '0123456789'.indexOf(event.key);
-  if (index >= 0) {
-    location.hash = KEYS[index];
+  if (event.key >= '0' && event.key <= '9') {
+    location.hash = KEYS[Number(event.key)];   // key 0 is the overview, 1 is Students, ...
   }
 });
 
 // Show where the data lives (in memory or MySQL) under the menu, then draw the first screen.
-run(async () => {
+run(async function () {
   const overview = await api('GET', '/api/overview');
   document.getElementById('storage').textContent = 'Storage: ' + overview.storage;
 });

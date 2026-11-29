@@ -4,16 +4,36 @@
 const rankedFilter = { branch: '', minCgpa: '', pageSize: '10', page: 1 };
 
 async function showRanked(screen) {
-  const [students, companies] = await Promise.all([loadStudents(), loadCompanies()]);
+  const students = await loadStudents();
+  const companies = await loadCompanies();
   if (students.length === 0 || companies.length === 0) {
     needData(screen, 'Ranked lists');
     return;
   }
-  const branches = [...new Set(students.map(s => s.branch))].sort();
-  const branchOptions = ['<option value="">Any branch</option>'].concat(branches.map(b =>
-    `<option ${b === rankedFilter.branch ? 'selected' : ''}>${esc(b)}</option>`)).join('');
-  const sizeOptions = ['5', '10', '25', '50'].map(n =>
-    `<option ${n === rankedFilter.pageSize ? 'selected' : ''}>${n}</option>`).join('');
+  // every branch once, in alphabetical order
+  const branches = [];
+  for (const s of students) {
+    if (!branches.includes(s.branch)) {
+      branches.push(s.branch);
+    }
+  }
+  branches.sort();
+  let branchOptions = '<option value="">Any branch</option>';
+  for (const b of branches) {
+    let selected = '';
+    if (b === rankedFilter.branch) {
+      selected = 'selected';
+    }
+    branchOptions += `<option ${selected}>${esc(b)}</option>`;
+  }
+  let sizeOptions = '';
+  for (const n of ['5', '10', '25', '50']) {
+    let selected = '';
+    if (n === rankedFilter.pageSize) {
+      selected = 'selected';
+    }
+    sizeOptions += `<option ${selected}>${n}</option>`;
+  }
   screen.innerHTML = titleRow('Ranked lists', `
       ${companyPicker(companies)}
       <label class="field">Branch<select id="ranked-branch">${branchOptions}</select></label>
@@ -22,10 +42,25 @@ async function showRanked(screen) {
     <div id="ranked-result"></div>`;
 
   // any change of company or filter starts again at page 1
-  onPick(screen, () => { rankedFilter.page = 1; return loadRanked(); });
-  screen.querySelector('#ranked-branch').onchange = event => { rankedFilter.branch = event.target.value; rankedFilter.page = 1; run(loadRanked); };
-  screen.querySelector('#ranked-cgpa').onchange = event => { rankedFilter.minCgpa = event.target.value; rankedFilter.page = 1; run(loadRanked); };
-  screen.querySelector('#ranked-size').onchange = event => { rankedFilter.pageSize = event.target.value; rankedFilter.page = 1; run(loadRanked); };
+  onPick(screen, function () {
+    rankedFilter.page = 1;
+    return loadRanked();
+  });
+  screen.querySelector('#ranked-branch').onchange = function (event) {
+    rankedFilter.branch = event.target.value;
+    rankedFilter.page = 1;
+    run(loadRanked);
+  };
+  screen.querySelector('#ranked-cgpa').onchange = function (event) {
+    rankedFilter.minCgpa = event.target.value;
+    rankedFilter.page = 1;
+    run(loadRanked);
+  };
+  screen.querySelector('#ranked-size').onchange = function (event) {
+    rankedFilter.pageSize = event.target.value;
+    rankedFilter.page = 1;
+    run(loadRanked);
+  };
   await loadRanked();
 }
 
@@ -35,12 +70,15 @@ async function loadRanked() {
     page: rankedFilter.page, pageSize: rankedFilter.pageSize,
   });
   const pages = Math.max(1, Math.ceil(answer.total / answer.pageSize));
-  const rows = answer.students.map(s => ({
-    no: s.rank,
-    title: esc(s.name),
-    detail: `${esc(s.rollNo)} · ${esc(s.branch)} · ${plural(s.activeBacklogs, 'backlog', 'backlogs')}`,
-    figure: twoDecimals(s.cgpa),
-  }));
+  const rows = [];
+  for (const s of answer.students) {
+    rows.push({
+      no: s.rank,
+      title: esc(s.name),
+      detail: `${esc(s.rollNo)} · ${esc(s.branch)} · ${plural(s.activeBacklogs, 'backlog', 'backlogs')}`,
+      figure: twoDecimals(s.cgpa),
+    });
+  }
   const box = document.getElementById('ranked-result');
   box.innerHTML = companyStrip(answer.company)
     + tapeSide('Ranked, best first', plural(answer.total, 'eligible student', 'eligible students'), rows,
@@ -50,6 +88,12 @@ async function loadRanked() {
          <span>Page ${answer.page} of ${pages}</span>
          <button class="btn" id="ranked-next" ${answer.page >= pages ? 'disabled' : ''}>Next page</button>
        </div>`;
-  box.querySelector('#ranked-prev').onclick = () => { rankedFilter.page--; run(loadRanked); };
-  box.querySelector('#ranked-next').onclick = () => { rankedFilter.page++; run(loadRanked); };
+  box.querySelector('#ranked-prev').onclick = function () {
+    rankedFilter.page--;
+    run(loadRanked);
+  };
+  box.querySelector('#ranked-next').onclick = function () {
+    rankedFilter.page++;
+    run(loadRanked);
+  };
 }

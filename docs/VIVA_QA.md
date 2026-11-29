@@ -21,7 +21,7 @@ the `while` loops sort it out.
 
 **4. Where could a race condition occur in this project?**
 (a) Two recruiters allocating the last seat of a company at the same time: prevented by the per-company lock in `CompanyBoard`.
-(b) Two threads writing audit lines: prevented by `synchronized` in `FileAuditLog.log`. (c) Two threads using the queue: the
+(b) Two threads writing audit lines: prevented by `synchronized` in `AuditLog.log`. (c) Two threads using the queue: the
 `BoundedQueue` monitor. The deliberately broken `UnsafeSeatAllocator` shows (a) without the lock: check-then-act oversells seats.
 
 **5. What does `synchronized` guarantee?**
@@ -63,17 +63,17 @@ Logging inside the board lock would nest two locks (board then audit log), which
 logging after the lock is released keeps every critical section free of outgoing calls.
 
 **14. How do you test concurrent code when timing is random?** [`PlacementDriveTest`, `BoundedQueueTest`, `scripts/`]
-Test *invariants* (truths that hold for every interleaving), not exact output; poll thread states with a deadline (`Await`) instead of
+Test *invariants* (truths that hold for every interleaving), not exact output; poll thread states with a deadline (`TestData.awaitState`) instead of
 `sleep` and hope; repeat (`@RepeatedTest(50)`, a loop script); compare with a naive reference model; and run a **mutation check**
 (remove a lock or a `while` on purpose and confirm a test fails). A passing concurrent test that cannot fail proves nothing.
 
 ## Data, JDBC and exceptions
 
-**15. Why `PreparedStatement`?** [`JdbcRepositoryBase`]
+**15. Why `PreparedStatement`?** [`DatabaseStorage`]
 User text is sent as *data* in `?` parameters, never glued into the SQL, so `'; DROP TABLE students;--` is stored as a harmless
 string (a test does exactly that). It also lets the database reuse the compiled statement.
 
-**16. What is a transaction? How do you commit and roll back?** [`JdbcStudentRepository.saveAll`]
+**16. What is a transaction? How do you commit and roll back?** [`DatabaseStorage.addStudents`]
 A group of statements that succeeds or fails as a whole. We call `setAutoCommit(false)`, run the statements, `commit()`; on any
 failure `rollback()`. Auto-commit is restored in `finally`. The student CSV batch import uses it: one bad row stores nothing.
 
@@ -81,58 +81,59 @@ failure `rollback()`. Auto-commit is restored in `finally`. The student CSV batc
 `Connection`, `PreparedStatement`, `ResultSet`, readers and writers implement `AutoCloseable`; the block closes them in reverse order even
 when an exception is thrown, so nothing leaks. A test counts opened vs closed connections.
 
-**18. Why `BigDecimal` for CGPA and not `double`?** [`Cgpa`]
+**18. Why `BigDecimal` for CGPA and not `double`?** [`Student.twoDecimals`]
 Doubles cannot represent most decimals exactly (`0.1 + 0.2 != 0.3`), so "CGPA >= minimum" could fail exactly on the boundary.
 `BigDecimal` is exact. We store scale 2 and compare with `compareTo`, never `equals` (`7.5` and `7.50` are different `BigDecimal`s).
 
-**19. Why are `PlaceWiseException` and its children unchecked?**
-They report business-rule failures that most callers cannot fix locally; checked exceptions would add `throws` clauses to every layer.
-The menu catches `PlaceWiseException` in one place and prints the message. `SQLException` (checked) is wrapped into `PersistenceException`
-at the repository boundary so the layers above never see `java.sql`.
+**19. Why is `PlaceWiseException` unchecked, and why only one exception class?**
+It reports business-rule failures that most callers cannot fix locally; a checked exception would add `throws` clauses to every
+method on the way. Both front-ends catch it in one place and show the message. One class is enough because no code needs to tell the
+errors apart; an invalid student or company simply carries the list of problems as well. `SQLException` (checked) is turned into a
+`PlaceWiseException` inside `DatabaseStorage`, so no other class ever sees `java.sql`.
 
-**20. Why is there an in-memory repository when we have MySQL?** [`InMemoryRepository`]
-The program runs without MySQL (`--no-db`), the demo is instant, and it proves the design: services depend on the `Repository`
-interface, so JDBC and in-memory are interchangeable (polymorphism). The same contract tests run against both.
+**20. Why is there a memory storage when we have MySQL?** [`Storage`, `MemoryStorage`, `DatabaseStorage`]
+The program runs without MySQL (`--no-db`), the demo is instant, and it shows the design: `PlacementManager` only knows the `Storage`
+interface, so the memory and database versions are interchangeable (polymorphism). The same contract tests run against both.
 
-**21. How does the CSV import "never crash"?** [`CsvImporter`]
-Problems with the whole file (missing, empty, wrong header) raise one clear `ImportException`. Problems with a *row* are caught
+**21. How does the CSV import "never crash"?** [`CsvFile`]
+Problems with the whole file (missing, empty, wrong header) raise one clear `PlaceWiseException`. Problems with a *row* are caught
 (multi-catch) and the row is written to `rejects.csv` with its line number and reason; the import continues. Even `1e999999999` is
 refused before it can allocate memory.
 
 ## Java language features
 
-**22. `Comparable` vs `Comparator`?** [`Student`, `StudentRanking`]
-`Comparable` is the *one natural order* built into the class (`Student.compareTo` = roll number). A `Comparator` is an *external*
-order you can have many of: `StudentRanking.ORDER`, one per `StudentSort` constant. Ranking is not the natural order of a student,
-so it is a Comparator.
+**22. `Comparable` vs `Comparator`?** [`Student`, `SortField`]
+`Comparable` is the *one natural order* built into the class. For `Student` that is the ranking (higher CGPA, fewer backlogs, name,
+roll number), so `Collections.sort(list)` ranks a list. A `Comparator` is an *external* order you can have many of: one per
+`SortField` (sort by name, branch, semester, ...), and `CompanyBoard.BEST_FIRST` for applications.
 
-**23. Why generics in the repository (`Repository<T, ID>`)?**
-One interface and one JDBC base class serve students (key `String`), companies (key `Long`) and applications (key `ApplicationKey`)
-with compile-time type checks and no casts: `findById("R1")` returns `Optional<Student>`, and passing a `Long` to the student repository
-does not compile.
+**23. Where are generics used?** [`BoundedQueue<T>`, `Student.isBetween`]
+`BoundedQueue<T>` works for any type of item with compile-time checks and no casts (the drive uses `BoundedQueue<Application>`).
+`Student.isBetween` is a generic method with a **bounded type** `<V extends Comparable<V>>`: it checks the semester (`Integer`) and the
+CGPA (`BigDecimal`) with the same code.
 
-**24. What does it mean that streams are lazy?** [`StudentRanking.top/page`]
+**24. What does it mean that streams are lazy?** [`PlacementManager.top/page`]
 Intermediate operations (`filter`, `map`, `sorted`, `skip`, `limit`) do nothing until a terminal operation (`toList`, `count`, ...)
 pulls elements through. `limit(n)` can stop the pipeline early. A stream also cannot be reused after a terminal operation.
 
-**25. What is a functional interface? Lambda vs method reference?** [`EligibilityRule`, `ConnectionProvider`]
+**25. What is a functional interface? Lambda vs method reference?** [`EligibilityRule`, `Runnable`]
 An interface with exactly one abstract method, so a lambda or method reference can implement it:
-`(s, c) -> Result.pass("ok")` or `Student::cgpa`. A method reference is shorthand for a lambda that only calls an existing method.
+`(s, c) -> "closed"` (a rule that always fails) or `Student::getCgpa`. A method reference is shorthand for a lambda that only calls an existing method.
 
 **26. Why a `PriorityQueue` in `CompanyBoard`? What is its catch?**
 It gives the best (or worst) applicant in O(1) with `peek()` and O(log n) insert/removal, which is exactly "who is the weakest selected
-student?". Catch: iteration order is *not* sorted (only the head is guaranteed), so snapshots sort a copy; removing an arbitrary element
+student?". Catch: iteration order is *not* sorted (only the head is guaranteed), so `getSelected()` sorts a copy; removing an arbitrary element
 is O(n), done with an explicit `Iterator`.
 
 **27. `HashMap` vs `TreeMap` vs `LinkedHashMap`: where did you use each?**
-`HashMap`: fast lookup by key, no order (`CsvImporter` first-line-of-key). `TreeMap`: sorted by key (`InMemoryStudentRepository` returns students by roll number; branch summaries alphabetical).
+`HashMap`: fast lookup by key, no order (`CsvFile` first line of each key). `TreeMap`: sorted by key (`MemoryStorage` returns students by roll number; branch summaries alphabetical).
 `LinkedHashMap`: insertion order (the boards in company order; report rows in display order).
 
-**28. Why are `Student` and `Company` immutable records?**
-Immutable objects are automatically thread-safe (many recruiter threads share them with no locks), and the what-if simulator can build
-a modified *copy* so real data cannot change. A record generates constructor, accessors, `equals`, `hashCode`, `toString`.
+**28. Why do `Student` and `Company` never change after they are made?**
+All their fields are `private final` and there are no setters. Objects that never change are automatically thread-safe (many recruiter
+threads share them with no locks), and the what-if simulator builds a *new* improved student, so real data cannot change.
 
-**29. How is the ranking deterministic, and why does it matter?** [`StudentRanking.ORDER`]
+**29. How is the ranking deterministic, and why does it matter?** [`Student.compareTo`]
 The last tie-breaker is the unique roll number, so the order is a strict total order: no two different students compare equal. The same
 students in any input order give the identical list (tested with 100 shuffles), which makes reports repeatable and seat allocation fair.
 
@@ -143,17 +144,17 @@ to the thread, e.g. plans and boards), `join()` (everything a thread wrote is vi
 
 ## The browser version
 
-**31. How does the browser version work, and why can it never disagree with the terminal?** [`WebServer`, `ApiRoutes`]
-`--web` starts the JDK's built-in HTTP server. The page asks for data with `fetch("/api/...")`; `ApiRoutes` has one small method per
-action that reads the values (`Form`), calls the **same service** the terminal menu calls, and returns plain maps that `Json` writes as text.
+**31. How does the browser version work, and why can it never disagree with the terminal?** [`WebServer`, `WebRoutes`]
+`--web` starts the JDK's built-in HTTP server. The page asks for data with `fetch("/api/...")`; `WebRoutes` has one small method per
+action that reads the values (`Form`), calls the **same `PlacementManager`** the terminal menu calls, and returns plain maps that `Json` writes as text.
 No eligibility rule, ranking or drive logic exists in the web layer or in JavaScript, so the two front-ends cannot give different answers.
 
-**32. Is it safe if the page sends bad input, or another site tries to use the server?** [`WebServer.handleApi`, `Form`, `StaticFiles`]
+**32. Is it safe if the page sends bad input, or another site tries to use the server?** [`WebServer`, `Form`]
 Bad input is a normal case: a validator problem becomes status 400 with every broken rule listed, and the page shows it. Numbers are parsed
-by `Form`, which refuses `abc` and `1e999999999` with a message (the same guard as `ConsoleIO`). The server listens on localhost only; a `POST`
+by `Form`, which refuses `abc` and `1e999999999` with a message (the same guard as `ConsoleInput`). The server listens on localhost only; a `POST`
 without the page's own header is refused (403), so another website cannot change data; static files match a strict name pattern, so `../` cannot
 escape the web folder; and the page escapes every value before putting it into HTML.
 
-**33. Two clicks at once: can the services be corrupted?** [`WebServer` constructor]
+**33. Two clicks at once: can the data be corrupted?** [`WebServer` constructor]
 No. `server.setExecutor(null)` means requests are handled one at a time on the server's single thread. The multithreaded drive still runs its
 own threads, but they are started and joined inside one request, which answers only when they are finished.

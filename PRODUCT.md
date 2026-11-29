@@ -9,7 +9,7 @@ web
 ## Stack
 
 Static HTML, CSS and vanilla JavaScript (no build step, no Node), served by the JDK's built-in HTTP server
-(`com.sun.net.httpserver`) from inside the existing Java 25 / Maven application. No new libraries.
+(`com.sun.net.httpserver`) from inside the existing Java 25 application. No new libraries.
 The web UI is a separate mode (`--web`); the terminal menu stays exactly as it is and is the backup.
 
 ## Users

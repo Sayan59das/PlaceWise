@@ -4,7 +4,8 @@
 let eligibilityMode = 'student';
 
 async function showEligibility(screen) {
-  const [students, companies] = await Promise.all([loadStudents(), loadCompanies()]);
+  const students = await loadStudents();
+  const companies = await loadCompanies();
   if (students.length === 0 || companies.length === 0) {
     needData(screen, 'Check eligibility');
     return;
@@ -17,7 +18,12 @@ async function showEligibility(screen) {
       </div>
       ${picker}`) + '<div id="eligibility-result"></div>';
   for (const button of screen.querySelectorAll('[data-mode]')) {
-    button.onclick = () => { eligibilityMode = button.dataset.mode; run(() => showEligibility(screen)); };
+    button.onclick = function () {
+      eligibilityMode = button.dataset.mode;
+      run(function () {
+        return showEligibility(screen);
+      });
+    };
   }
   onPick(screen, checkEligibility);
   await checkEligibility();
@@ -36,11 +42,18 @@ async function checkEligibility() {
 
 // Splits the verdicts into Side A (eligible) and Side B (not eligible).
 function twoSides(rows, one, many, toTrack) {
-  const eligible = rows.filter(row => row.eligible);
-  const blocked = rows.filter(row => !row.eligible);
+  const eligible = [];   // the rows of Side A, ready for tapeSide
+  const blocked = [];    // the rows of Side B
+  for (const row of rows) {
+    if (row.eligible) {
+      eligible.push(toTrack(row));
+    } else {
+      blocked.push(toTrack(row));
+    }
+  }
   return `<div class="card-open">
-      ${tapeSide('Side A · Eligible', plural(eligible.length, one, many), eligible.map(toTrack), 'None.')}
-      ${tapeSide('Side B · Not eligible', plural(blocked.length, one, many), blocked.map(toTrack), 'None: eligible everywhere.')}
+      ${tapeSide('Side A · Eligible', plural(eligible.length, one, many), eligible, 'None.')}
+      ${tapeSide('Side B · Not eligible', plural(blocked.length, one, many), blocked, 'None: eligible everywhere.')}
     </div>`;
 }
 

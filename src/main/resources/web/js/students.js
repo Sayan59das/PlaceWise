@@ -3,10 +3,14 @@
 
 let studentSort = 'ROLL_NO';
 
-// [sort key the server understands, column heading]
+// sort = the sort key the server understands, label = the column heading, type = 'num' for right-aligned numbers
 const STUDENT_COLUMNS = [
-  ['ROLL_NO', 'Roll no', ''], ['NAME', 'Name', ''], ['BRANCH', 'Branch', ''],
-  ['SEMESTER', 'Sem', 'num'], ['CGPA', 'CGPA', 'num'], ['BACKLOGS', 'Backlogs', 'num'],
+  { sort: 'ROLL_NO', label: 'Roll no', type: '' },
+  { sort: 'NAME', label: 'Name', type: '' },
+  { sort: 'BRANCH', label: 'Branch', type: '' },
+  { sort: 'SEMESTER', label: 'Sem', type: 'num' },
+  { sort: 'CGPA', label: 'CGPA', type: 'num' },
+  { sort: 'BACKLOGS', label: 'Backlogs', type: 'num' },
 ];
 
 async function showStudents(screen) {
@@ -15,14 +19,18 @@ async function showStudents(screen) {
       <button class="btn primary" id="student-add">Add a student</button>`) + `
     <form id="student-form" class="sheet form-grid" hidden></form>
     <div id="student-table"></div>`;
-  screen.querySelector('#student-search').oninput = () => run(loadStudentTable);
-  screen.querySelector('#student-add').onclick = () => openStudentForm(null);
+  screen.querySelector('#student-search').oninput = function () {
+    run(loadStudentTable);
+  };
+  screen.querySelector('#student-add').onclick = function () {
+    openStudentForm(null);
+  };
   await loadStudentTable();
 }
 
 async function loadStudentTable() {
   const search = document.getElementById('student-search').value;
-  const answer = await api('GET', '/api/students', { sort: studentSort, search });
+  const answer = await api('GET', '/api/students', { sort: studentSort, search: search });
   const students = answer.students;
   const box = document.getElementById('student-table');
   if (students.length === 0) {
@@ -31,12 +39,21 @@ async function loadStudentTable() {
       : '<p class="empty">There are no students yet. Add one, or load the sample data on the Import screen.</p>';
     return;
   }
-  const headings = STUDENT_COLUMNS.map(([sort, label, type]) => {
+  let headings = '';
+  for (const column of STUDENT_COLUMNS) {
     // CGPA sorts highest first; every other column sorts A to Z / smallest first
-    const order = sort !== studentSort ? 'none' : (sort === 'CGPA' ? 'descending' : 'ascending');
-    return `<th class="${type}" aria-sort="${order}"><button data-sort="${sort}">${label}</button></th>`;
-  }).join('');
-  const rows = students.map(s => `
+    let order = 'none';
+    if (column.sort === studentSort) {
+      order = 'ascending';
+      if (column.sort === 'CGPA') {
+        order = 'descending';
+      }
+    }
+    headings += `<th class="${column.type}" aria-sort="${order}"><button data-sort="${column.sort}">${column.label}</button></th>`;
+  }
+  let rows = '';
+  for (const s of students) {
+    rows += `
     <tr>
       <td>${esc(s.rollNo)}</td><td class="nowrap">${esc(s.name)}</td><td>${esc(s.branch)}</td>
       <td class="num">${s.semester}</td><td class="num">${twoDecimals(s.cgpa)}</td>
@@ -45,7 +62,8 @@ async function loadStudentTable() {
         <button class="btn small" data-edit="${esc(s.rollNo)}">Edit</button>
         <button class="btn small danger" data-delete="${esc(s.rollNo)}">Delete</button>
       </td>
-    </tr>`).join('');
+    </tr>`;
+  }
   box.innerHTML = `<p class="count">${plural(students.length, 'student', 'students')}
       · click a heading to sort</p>
     <div class="table-wrap"><table class="ruled">
@@ -54,14 +72,33 @@ async function loadStudentTable() {
     </table></div>`;
 
   for (const button of box.querySelectorAll('[data-sort]')) {
-    button.onclick = () => { studentSort = button.dataset.sort; run(loadStudentTable); };
+    button.onclick = function () {
+      studentSort = button.dataset.sort;
+      run(loadStudentTable);
+    };
   }
   for (const button of box.querySelectorAll('[data-edit]')) {
-    button.onclick = () => openStudentForm(students.find(s => s.rollNo === button.dataset.edit));
+    button.onclick = function () {
+      openStudentForm(findStudent(students, button.dataset.edit));
+    };
   }
   for (const button of box.querySelectorAll('[data-delete]')) {
-    button.onclick = () => confirmThen(button, () => deleteStudent(button.dataset.delete));
+    button.onclick = function () {
+      confirmThen(button, function () {
+        return deleteStudent(button.dataset.delete);
+      });
+    };
   }
+}
+
+// The student with this roll number, or null.
+function findStudent(students, rollNo) {
+  for (const s of students) {
+    if (s.rollNo === rollNo) {
+      return s;
+    }
+  }
+  return null;
 }
 
 // Opens the form above the table: empty to add, filled in to update (the roll number cannot change).
@@ -83,10 +120,12 @@ function openStudentForm(student) {
     </div>`;
   form.hidden = false;
   form.querySelector('input:not([readonly])').focus();
-  form.querySelector('#student-cancel').onclick = () => { form.hidden = true; };
-  form.onsubmit = event => {
+  form.querySelector('#student-cancel').onclick = function () {
+    form.hidden = true;
+  };
+  form.onsubmit = function (event) {
     event.preventDefault();
-    run(async () => {
+    run(async function () {
       const path = student ? '/api/students/update' : '/api/students/add';
       const answer = await api('POST', path, new FormData(form));
       showMessage(answer.message);
@@ -97,7 +136,7 @@ function openStudentForm(student) {
 }
 
 async function deleteStudent(rollNo) {
-  const answer = await api('POST', '/api/students/delete', { rollNo });
+  const answer = await api('POST', '/api/students/delete', { rollNo: rollNo });
   showMessage(answer.message);
   await loadStudentTable();
 }

@@ -29,34 +29,51 @@ async function showImport(screen) {
     <div id="import-result"></div>`;
 
   for (const button of screen.querySelectorAll('[data-sample]')) {
-    button.onclick = () => run(() => busy(button, async () => {
-      showImportResult(await api('POST', '/api/import/sample', { sample: button.dataset.sample }));
-    }));
+    button.onclick = function () {
+      runWithButton(button, async function () {
+        showImportResult(await api('POST', '/api/import/sample', { sample: button.dataset.sample }));
+      });
+    };
   }
   const form = screen.querySelector('#upload-form');
-  form.onsubmit = event => {
+  form.onsubmit = function (event) {
     event.preventDefault();
-    run(async () => {
+    run(async function () {
       const file = form.file.files[0];
       if (!file) {
         throw new Error('Choose a CSV file first.');
       }
       const csv = await file.text();   // the browser reads the file; the Java side checks every row
-      showImportResult(await api('POST', '/api/import/upload', { type: form.type.value, csv }));
+      showImportResult(await api('POST', '/api/import/upload', { type: form.type.value, csv: csv }));
     });
   };
 }
 
+// "C:\data\rejects.csv" or "data/rejects.csv" becomes "rejects.csv": the part after the last slash.
+function fileNameOf(path) {
+  const text = String(path);
+  const lastSlash = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'));
+  return text.substring(lastSlash + 1);
+}
+
 function showImportResult(result) {
-  const rejected = result.rejectedRows.map(([line, reason, row]) => `
-    <tr><td class="num">${esc(line)}</td><td class="reason">${esc(reason)}</td><td class="soft">${esc(row)}</td></tr>`).join('');
-  document.getElementById('import-result').innerHTML = `
-    <p class="verdict">Imported ${result.imported} of ${result.dataRows} rows; ${result.rejected} rejected.</p>
-    ${result.rejected === 0 ? '' : `
-      <p class="note">Written to <span class="path">${esc(String(result.rejectsFile).split(/[\\/]/).pop())}</span> in the data folder.</p>
+  // every rejected row is [line number, reason, the row as written in the file]
+  let rows = '';
+  for (const rejected of result.rejectedRows) {
+    rows += `
+    <tr><td class="num">${esc(rejected[0])}</td><td class="reason">${esc(rejected[1])}</td><td class="soft">${esc(rejected[2])}</td></tr>`;
+  }
+  let rejectedTable = '';
+  if (result.rejected > 0) {
+    rejectedTable = `
+      <p class="note">Written to <span class="path">${esc(fileNameOf(result.rejectsFile))}</span> in the data folder.</p>
       <div class="table-wrap"><table class="ruled">
         <caption>Rejected rows (${result.rejected})</caption>
         <thead><tr><th class="num">Line</th><th>Reason</th><th>The row in the file</th></tr></thead>
-        <tbody>${rejected}</tbody>
-      </table></div>`}`;
+        <tbody>${rows}</tbody>
+      </table></div>`;
+  }
+  document.getElementById('import-result').innerHTML = `
+    <p class="verdict">Imported ${result.imported} of ${result.dataRows} rows; ${result.rejected} rejected.</p>
+    ${rejectedTable}`;
 }
