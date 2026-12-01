@@ -1,0 +1,18 @@
+import { useState } from 'react';
+import { api, plural } from '../api';
+import { ActionButton, Badge, PageHead } from '../components';
+import { useTask } from '../state';
+
+export default function ImportData() {
+  const task=useTask();const [result,setResult]=useState(null);
+  function upload(event) {
+    event.preventDefault();const form=event.currentTarget;const file=form.elements.namedItem('file').files[0];const type=form.elements.namedItem('type').value;
+    task.run(async()=>{if(!file)throw new Error('Choose a CSV file first.');setResult(await api('POST','/api/import/upload',{type,csv:await file.text()}));});
+  }
+  return <><PageHead title="Import data" lede="Add students or companies from a CSV file. Invalid rows are listed separately for you to fix."/><div className="columns-even"><section className="panel"><header className="panel-head"><h2 className="panel-title">Sample files</h2><span className="panel-meta">from sample-data/</span></header><div className="panel-body"><p className="result-line">Use the course files to open the desk quickly, or to review rejected rows.</p><div className="actions-row">{[['students','Import 50 students'],['companies','Import 5 companies'],['students-with-errors','Import a file with mistakes']].map(([sample,label])=><ActionButton key={sample} className={sample==='students-with-errors'?'':'primary'} data-sample={sample} pending={task.pending} onClick={()=>task.run(async()=>setResult(await api('POST','/api/import/sample',{sample})))}>{label}</ActionButton>)}</div><p className="panel-note">The third file contains mistakes so you can see how rejected rows are recorded.</p></div></section><form className="panel form-panel" id="upload-form" onSubmit={upload}><h2>Your own file</h2><p className="form-note">The importer reads the header row and checks each record with the Java validators.</p><fieldset><legend>The file holds</legend><div className="radio-row"><label className="choice"><input type="radio" name="type" value="students" defaultChecked/><span>Students</span></label><label className="choice"><input type="radio" name="type" value="companies"/><span>Companies</span></label></div></fieldset><label className="field">CSV file<input type="file" name="file" required accept=".csv,text/csv"/></label><div className="form-actions"><ActionButton className="primary" type="submit" pending={task.pending}>Import the file</ActionButton></div></form></div><div id="import-result" role="region" aria-label="Import result">{result&&<ImportReceipt result={result}/>}</div></>;
+}
+function ImportReceipt({result}) {
+  const kind=result.imported>0?(result.rejected?'neutral':'ok'):'bad';
+  const filename=String(result.rejectsFile||'').split(/[\\/]/).pop();
+  return <section className="panel"><header className="panel-head"><h2 className="panel-title">Import receipt</h2><span className="panel-meta">{plural(result.dataRows,'data row')}</span></header><div className="panel-body"><div className="result-summary"><Badge kind={kind}>{result.imported?(result.rejected?'Partly imported':'Imported'):'Nothing imported'}</Badge><p className="result-line"><b>{result.imported}</b> imported, <b>{result.rejected}</b> rejected.</p></div>{result.rejected>0?<><p className="panel-note">Written to <span className="path">{filename}</span> in the data folder.</p><div className="table-scroll"><table className="ledger"><thead><tr><th className="num">Line</th><th>Reason</th><th>The row in the file</th></tr></thead><tbody>{result.rejectedRows.map((row,i)=><tr key={i}><td className="num">{row[0]}</td><td className="reason">{row[1]}</td><td className="soft">{row[2]}</td></tr>)}</tbody></table></div></>:<p className="panel-note">Every data row was accepted.</p>}</div></section>;
+}

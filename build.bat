@@ -9,10 +9,14 @@ rem
 rem lib\       the MySQL driver the program needs when it runs with a database
 rem lib\test\  JUnit, AssertJ and H2, needed only by the tests
 rem
-rem Needs a JDK (Java 25 or newer).
+rem Needs a JDK (Java 25 or newer) and Node.js 22.12 or newer for the React build.
 
 setlocal
 cd /d "%~dp0"
+
+rem Build the separate React frontend first; a failed frontend build leaves the current jar intact.
+node scripts\build-web.mjs
+if errorlevel 1 goto failed
 
 rem 1. Start from an empty target folder.
 if exist target rmdir /s /q target
@@ -23,6 +27,8 @@ rem 2. Compile the program with the Java 25 rules, then copy schema.sql and the 
 javac --release 25 -Xlint:all -encoding UTF-8 -d target\classes src\main\java\com\placewise\*.java
 if errorlevel 1 goto failed
 xcopy /e /i /q /y src\main\resources target\classes >nul
+if errorlevel 1 goto failed
+xcopy /e /i /q /y frontend\dist target\classes\web >nul
 if errorlevel 1 goto failed
 
 rem 3. Make the jar. Its manifest names the class that starts the program and the MySQL driver files in lib\.

@@ -3,43 +3,55 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PlaceWise</title>
+  <meta name="theme-color" content="#2e456d">
+  <title>PlaceWise · Placement workspace</title>
+  <meta name="description" content="Manage students, check placement eligibility, build shortlists and run placement drives in one workspace.">
+  <link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
-  <!-- A tiny J-card as the tab icon: white card, red stripe, on ballpoint blue. -->
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231E3A8A'/%3E%3Crect x='6' y='7' width='20' height='18' rx='2' fill='%23FCFBF7'/%3E%3Cg fill='%23D32F2F'%3E%3Crect x='6' y='16' width='20' height='1.6'/%3E%3Crect x='6' y='18.8' width='20' height='1.6'/%3E%3Crect x='6' y='21.6' width='20' height='1.6'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232e456d'/%3E%3Cpath d='M9 23V9h8a5 5 0 010 10h-3v4M14 14h3' fill='none' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 </head>
 <body>
-  <!-- The left rail: the same nine screens as the terminal menu, with the same numbers (press 1-9). -->
-  <nav class="rail" aria-label="Screens">
-    <div class="label">
-      <div class="wordmark">PlaceWise</div>
-      <svg class="stripe" viewBox="0 0 200 14" preserveAspectRatio="none" aria-hidden="true">
-        <rect y="0" width="200" height="3"/><rect y="5.5" width="200" height="3"/><rect y="11" width="200" height="3"/>
-      </svg>
-      <p>Student placement eligibility checker</p>
+  <a class="skip-link" href="#screen">Skip to content</a>
+  <aside class="rail" aria-label="PlaceWise workspace">
+    <a class="rail-brand" href="#overview" aria-label="PlaceWise overview">
+      <svg class="brand-mark" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="currentColor"/><path d="M11 26V10h8a5.5 5.5 0 010 11h-3v5M16 15h3" fill="none" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="brand-type"><span class="wordmark">PlaceWise<span class="brand-period">.</span></span><span class="brand-line">Placement workspace</span></span>
+    </a>
+    <div class="workspace-label"><span class="workspace-avatar">PC</span><span>Placement cell<small>Workspace</small></span></div>
+    <nav class="nav" aria-label="Main navigation">
+      <a class="nav-link" href="#overview" data-screen="overview" data-icon="overview"><span>Overview</span><kbd>0</kbd></a>
+      <p class="nav-group">Manage</p>
+      <a class="nav-link" href="#students" data-screen="students" data-icon="students"><span>Students</span><kbd>1</kbd></a>
+      <a class="nav-link" href="#companies" data-screen="companies" data-icon="companies"><span>Companies</span><kbd>2</kbd></a>
+      <p class="nav-group">Evaluate</p>
+      <a class="nav-link" href="#eligibility" data-screen="eligibility" data-icon="check"><span>Check eligibility</span><kbd>3</kbd></a>
+      <a class="nav-link" href="#ranked" data-screen="ranked" data-icon="rank"><span>Ranked list</span><kbd>4</kbd></a>
+      <a class="nav-link" href="#why-not" data-screen="why-not" data-icon="explain"><span>Eligibility gaps</span><kbd>5</kbd></a>
+      <a class="nav-link" href="#what-if" data-screen="what-if" data-icon="sliders"><span>What-if simulator</span><kbd>6</kbd></a>
+      <p class="nav-group">Operations</p>
+      <a class="nav-link" href="#drive" data-screen="drive" data-icon="drive"><span>Placement drive</span><kbd>7</kbd></a>
+      <a class="nav-link" href="#reports" data-screen="reports" data-icon="reports"><span>Reports &amp; exports</span><kbd>8</kbd></a>
+      <a class="nav-link" href="#import" data-screen="import" data-icon="upload"><span>Import data</span><kbd>9</kbd></a>
+    </nav>
+    <div class="rail-foot">
+      <a class="rail-import" href="#import"><span data-icon="upload"></span><span>Bring your data in<small>Import students or companies</small></span></a>
+      <div class="storage"><span class="storage-label">Data source</span><span class="storage-value" id="storage">Connecting…</span></div>
+      <button class="shortcut-note" id="shortcuts-open" type="button"><span data-icon="keyboard"></span>Keyboard shortcuts <kbd>?</kbd></button>
     </div>
-    <ul class="nav">
-      <li><a href="#overview"><span class="key"></span>Overview</a></li>
-      <li><a href="#students"><span class="key">1</span>Students</a></li>
-      <li><a href="#companies"><span class="key">2</span>Companies</a></li>
-      <li><a href="#eligibility"><span class="key">3</span>Check eligibility</a></li>
-      <li><a href="#ranked"><span class="key">4</span>Ranked lists</a></li>
-      <li><a href="#why-not"><span class="key">5</span>Why not eligible</a></li>
-      <li><a href="#what-if"><span class="key">6</span>What-if simulator</a></li>
-      <li><a href="#drive"><span class="key">7</span>Placement drive</a></li>
-      <li><a href="#reports"><span class="key">8</span>Reports</a></li>
-      <li><a href="#import"><span class="key">9</span>Import CSV</a></li>
-    </ul>
-    <p class="storage" id="storage"></p>
-  </nav>
-
-  <!-- Each screen draws itself in here (see js/main.js). -->
-  <main id="screen" tabindex="-1"></main>
-
-  <!-- Success and error messages appear here; click to close. -->
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="breadcrumb"><span>Workspace</span><span class="breadcrumb-divider">/</span><span id="current-screen">Overview</span></div>
+      <div class="topbar-end"><time id="today"></time><span class="topbar-divider"></span><span class="local-label">Local workspace</span><span class="user-avatar" aria-label="Placement cell">PC</span></div>
+    </header>
+    <main id="main">
+      <div id="screen" class="page" tabindex="-1" aria-busy="true"><div class="boot"><span class="loading-spinner" aria-hidden="true"></span><p>Opening your workspace…</p></div></div>
+      <noscript><p>Enable JavaScript to use the placement workspace.</p></noscript>
+      <footer class="workspace-footer"><span>PlaceWise · A clearer path to placement</span><a href="#reports">View reports</a></footer>
+    </main>
+  </div>
   <div id="message" class="message" role="status" aria-live="polite" hidden></div>
-
-  <!-- Plain scripts, loaded in order: common.js first (the shared helpers), main.js last (it starts the page). -->
+  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title"><div class="dialog-head"><h2 id="shortcuts-title">Keyboard shortcuts</h2><button class="icon-button" data-close-dialog type="button" aria-label="Close shortcuts">×</button></div><p class="muted">Jump between screens when you’re not editing a field.</p><div id="shortcut-list"></div><p class="field-hint">Press Esc to close.</p></dialog>
   <script src="js/common.js"></script>
   <script src="js/overview.js"></script>
   <script src="js/students.js"></script>

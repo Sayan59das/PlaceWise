@@ -173,13 +173,13 @@ class WebTest {
         String page = get("/");
         assertThat(status).isEqualTo(200);
         assertThat(contentType).startsWith("text/html");
-        assertThat(page).contains("<title>PlaceWise</title>").contains("js/main.js");
+        assertThat(page).contains("<title>PlaceWise · Placement workspace</title>").contains("js/app.js");
         assertThat(get("/index.html")).isEqualTo(page);
         get("/style.css");
         assertThat(contentType).startsWith("text/css");
-        get("/js/common.js");
+        get("/js/app.js");
         assertThat(contentType).startsWith("text/javascript");
-        get("/fonts/patrick-hand-sc.woff2");
+        get("/fonts/archivo.woff2");
         assertThat(contentType).isEqualTo("font/woff2");
     }
 

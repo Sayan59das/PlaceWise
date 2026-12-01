@@ -1,65 +1,106 @@
 // Screen 8: show the four placement reports (the same tables the text and CSV exports contain)
 // and write files into the data folder.
 
+let reportRequest = 0;
 const report = { name: 'overall' };
+
+const REPORTS = [
+  { value: 'overall', label: 'Overall summary', note: 'The whole register at a glance.' },
+  { value: 'branch', label: 'By branch', note: 'Headcount and CGPA, branch by branch.' },
+  { value: 'eligible', label: 'Eligible list', note: 'Everyone who clears one company.' },
+  { value: 'ranked', label: 'Ranked list', note: 'The same shortlist, in placement order.' },
+];
 
 async function showReports(screen) {
   const companies = await loadCompanies();
-  const choices = [
-    { value: 'overall', label: 'Overall placement summary' },
-    { value: 'branch', label: 'Branch-wise summary' },
-    { value: 'eligible', label: 'Eligible list of a company' },
-    { value: 'ranked', label: 'Ranked list of a company' },
-  ];
-  let options = '';
-  for (const choice of choices) {
-    let selected = '';
-    if (choice.value === report.name) {
-      selected = 'selected';
-    }
-    options += `<option value="${choice.value}" ${selected}>${choice.label}</option>`;
-  }
   const needsCompany = report.name === 'eligible' || report.name === 'ranked';
-  screen.innerHTML = titleRow('Reports', `
-      <label class="field">Report<select id="report-name">${options}</select></label>
-      ${needsCompany && companies.length ? companyPicker(companies) : ''}`) + `
-    <div id="report-table"></div>
-    <h2 class="section-title">Export to files</h2>
-    <div class="form-actions">
-      <button class="btn primary" data-export="reports">Every report, as text and CSV</button>
-      <button class="btn" data-export="students">All students as CSV</button>
-      <button class="btn" data-export="companies">All companies as CSV</button>
-      <button class="btn" data-export="audit">Back up the audit log</button>
+
+  let reportButtons = '';
+  for (const choice of REPORTS) {
+    reportButtons += `<button class="report-option" data-report="${choice.value}"
+      aria-pressed="${report.name === choice.value}">${choice.label}</button>`;
+  }
+
+  screen.innerHTML = pageHead('Reports & exports', {
+    kicker: '08 · Output',
+    lede: 'Review placement summaries and shortlists. Export files are saved to the project’s data folder.',
+    controls: needsCompany && companies.length ? companyPicker(companies) : '',
+  }) + `<div class="toolbar">
+      <div>
+        <p class="control-label" style="margin-bottom:.4rem">Report</p>
+        <div class="report-switch" role="group" aria-label="Report">${reportButtons}</div>
+      </div>
     </div>
-    <div id="export-result"></div>`;
-  screen.querySelector('#report-name').onchange = function (event) {
-    report.name = event.target.value;
-    run(function () {
-      return showReports(screen);   // the company picker appears or disappears
-    });
-  };
+    <div class="columns report-layout">
+      <div class="stack"><div id="report-table" role="region" aria-label="Report table"></div></div>
+      <div class="stack">${exportPanel()}</div>
+    </div>`;
+
+  for (const button of screen.querySelectorAll('[data-report]')) {
+    button.onclick = function () {
+      report.name = button.dataset.report;
+      run(function () {
+        return showReports(screen);   // the company picker appears or disappears
+      });
+    };
+  }
   onPick(screen, loadReport);
   for (const button of screen.querySelectorAll('[data-export]')) {
     button.onclick = function () {
       runWithButton(button, async function () {
         const answer = await api('POST', '/api/export', { what: button.dataset.export });
-        const fileRows = [];
+        let files = '';
         for (const file of answer.files) {
-          fileRows.push({ title: `<span class="path">${esc(file)}</span>` });
+          files += `<li class="receipt-path">${esc(file)}</li>`;
         }
-        document.getElementById('export-result').innerHTML =
-          tapeSide(esc(answer.message), 'in the data folder', fileRows, '');
+        document.getElementById('export-result').innerHTML = `<div class="receipt">
+          <p class="receipt-title">${esc(answer.message)}</p>
+          <p class="field-hint" style="margin-bottom:.4rem">Inside the data folder:</p>
+          <ul class="receipt-paths">${files}</ul>
+        </div>`;
       });
     };
   }
   if (needsCompany && companies.length === 0) {
-    document.getElementById('report-table').innerHTML = '<p class="empty">There are no companies yet.</p>';
+    document.getElementById('report-table').innerHTML = panel('Report', 'No company',
+      emptyState('There are no companies yet', 'This report is built for one company, so add a company before opening it.',
+        '<a class="btn" href="#companies">Open the company register</a>'));
     return;
   }
   await loadReport();
 }
 
+function exportPanel() {
+  const exports = [
+    { what: 'reports', title: 'Every report', note: 'All four reports, as text and CSV, into data/reports.', button: 'Write the reports' },
+    { what: 'students', title: 'Student register', note: 'All students as students-export.csv.', button: 'Export students' },
+    { what: 'companies', title: 'Company register', note: 'All companies as companies-export.csv.', button: 'Export companies' },
+    { what: 'audit', title: 'Audit log', note: 'A backup of the placement desk’s audit trail.', button: 'Back up audit log' },
+  ];
+  let items = '';
+  for (const item of exports) {
+    items += `<div class="export-item">
+      <div>
+        <h3 class="export-title">${item.title}</h3>
+        <p class="export-note">${item.note}</p>
+      </div>
+      <button class="btn" data-export="${item.what}">${item.button}</button>
+    </div>`;
+  }
+  return `<section class="panel">
+    <header class="panel-head">
+      <h2 class="panel-title">Export files</h2>
+      <span class="panel-meta">written into the data folder</span>
+    </header>
+    <div class="export-list">${items}</div>
+    <div class="panel-body" id="export-result"></div>
+  </section>`;
+}
+
 async function loadReport() {
+  const box = document.getElementById('report-table');
+  if (!box) return;
+  const request = ++reportRequest;
   const table = await api('GET', '/api/report', { name: report.name, companyId: remembered.companyId });
   let headings = '';
   for (const header of table.headers) {
@@ -74,18 +115,17 @@ async function loadReport() {
     rows += '</tr>';
   }
 
-  let html;
+  let body;
   if (table.rows.length === 0) {
-    html = `<h2>${esc(table.title)}</h2><p class="empty">This report has no rows yet.</p>`;
+    body = panel(esc(table.title), 'No rows',
+      emptyState('This report has no rows yet', 'Import students and companies, or run a placement drive on the stored register, then return here.'));
   } else {
-    let wrapClass = 'table-wrap';
-    if (table.headers.length <= 2) {
-      wrapClass = 'table-wrap narrow';   // a two-column table stays narrow, so a label and its value stay close
-    }
-    html = `<div class="${wrapClass}"><table class="ruled report">
-         <caption>${esc(table.title)}</caption>
+    const pairs = table.headers.length === 2 ? ' report-pairs' : '';
+    body = panel(esc(table.title), plural(table.rows.length, 'row', 'rows'),
+      `<div class="table-scroll${pairs}"><table class="ledger">
          <thead><tr>${headings}</tr></thead><tbody>${rows}</tbody>
-       </table></div>`;
+       </table></div>`, { flush: true });
   }
-  document.getElementById('report-table').innerHTML = html;
+  if (request !== reportRequest || !box.isConnected) return;
+  box.innerHTML = body;
 }

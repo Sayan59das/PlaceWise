@@ -1,5 +1,8 @@
 # Build output
 target/
+frontend/node_modules/
+frontend/dist/
+frontend/test-results/
 
 # Credentials never go in Git: only db.properties.example is committed.
 db.properties

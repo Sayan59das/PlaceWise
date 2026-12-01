@@ -1,22 +1,26 @@
 // Screen 3: one student against every company, or every student against one company.
-// The result is a J-card opened flat: Side A = eligible, Side B = not eligible with the exact gap in red.
+// The result is a decision sheet: what cleared, what did not, and the exact gap in red.
 
 let eligibilityMode = 'student';
+let eligibilityRequest = 0;
 
 async function showEligibility(screen) {
   const students = await loadStudents();
   const companies = await loadCompanies();
   if (students.length === 0 || companies.length === 0) {
-    needData(screen, 'Check eligibility');
+    needData(screen, 'Eligibility check', 'The checker needs both a candidate register and a company file to reach a verdict.');
     return;
   }
   const picker = eligibilityMode === 'student' ? studentPicker(students) : companyPicker(companies);
-  screen.innerHTML = titleRow('Check eligibility', `
-      <div class="segmented" role="group" aria-label="Check">
-        <button class="btn" data-mode="student" aria-pressed="${eligibilityMode === 'student'}">One student</button>
+  screen.innerHTML = pageHead('Eligibility check', {
+    kicker: '03 · Decisions',
+    lede: 'Check students against company requirements and see exactly what qualifies or falls short.',
+    controls: `<div class="segmented" role="group" aria-label="Check against">
+        <button class="btn" data-mode="student" aria-pressed="${eligibilityMode === 'student'}">One candidate</button>
         <button class="btn" data-mode="company" aria-pressed="${eligibilityMode === 'company'}">One company</button>
       </div>
-      ${picker}`) + '<div id="eligibility-result"></div>';
+      ${picker}`,
+  }) + '<div id="eligibility-result" role="region" aria-label="Eligibility result"></div>';
   for (const button of screen.querySelectorAll('[data-mode]')) {
     button.onclick = function () {
       eligibilityMode = button.dataset.mode;
@@ -31,30 +35,50 @@ async function showEligibility(screen) {
 
 async function checkEligibility() {
   const box = document.getElementById('eligibility-result');
+  const request = ++eligibilityRequest;
   if (eligibilityMode === 'student') {
     const answer = await api('GET', '/api/eligibility/student', { rollNo: remembered.rollNo });
-    box.innerHTML = studentStrip(answer.student) + twoSides(answer.rows, 'company', 'companies', companyRow);
+    if (request !== eligibilityRequest || !box.isConnected) return;
+    box.innerHTML = studentDecision(answer);
   } else {
     const answer = await api('GET', '/api/eligibility/company', { companyId: remembered.companyId });
-    box.innerHTML = companyStrip(answer.company) + twoSides(answer.rows, 'student', 'students', studentRow);
+    if (request !== eligibilityRequest || !box.isConnected) return;
+    box.innerHTML = companyDecision(answer);
   }
 }
 
-// Splits the verdicts into Side A (eligible) and Side B (not eligible).
-function twoSides(rows, one, many, toTrack) {
-  const eligible = [];   // the rows of Side A, ready for tapeSide
-  const blocked = [];    // the rows of Side B
+// ---------- One candidate against the company file ----------
+
+function studentDecision(answer) {
+  const rows = answer.rows;
+  const cleared = [];
+  const blocked = [];
   for (const row of rows) {
     if (row.eligible) {
-      eligible.push(toTrack(row));
+      cleared.push(companyRow(row));
     } else {
-      blocked.push(toTrack(row));
+      blocked.push(companyRow(row));
     }
   }
-  return `<div class="card-open">
-      ${tapeSide('Side A · Eligible', plural(eligible.length, one, many), eligible, 'None.')}
-      ${tapeSide('Side B · Not eligible', plural(blocked.length, one, many), blocked, 'None: eligible everywhere.')}
-    </div>`;
+  let stampText = 'No eligible companies';
+  let stampKind = 'bad';
+  if (cleared.length === rows.length && rows.length > 0) {
+    stampText = 'Eligible for every company';
+    stampKind = 'ok';
+  } else if (cleared.length > 0) {
+    stampText = cleared.length + ' of ' + rows.length + ' cleared';
+    stampKind = 'neutral';
+  }
+  const rejectionLink = blocked.length > 0
+    ? '<a class="btn" href="#why-not">Explain the rejections</a>'
+    : '';
+  return studentFile(answer.student, stamp(stampText, stampKind))
+    + `<p class="verdict-summary">Eligible for <b>${cleared.length}</b> of ${plural(rows.length, 'company', 'companies')}.
+       ${blocked.length > 0
+        ? `The other ${plural(blocked.length, 'company', 'companies')} name their gap below.`
+        : 'Every stored requirement is met.'}</p>
+      ${twoSides(cleared, blocked, 'company', 'companies')}
+      <div class="actions-row">${rejectionLink}<a class="btn" href="#what-if">Try a change in the simulator</a></div>`;
 }
 
 // A company row: its criteria (a failed one struck through in red) and, on the right,
@@ -68,9 +92,41 @@ function companyRow(row) {
       mark('max ' + plural(c.maxBacklogs, 'backlog', 'backlogs'), row.backlogsFail),
       mark(c.branches.length ? esc(c.branchesLabel) : 'all branches', row.branchFails),
     ]),
-    figure: row.eligible ? twoDecimals(c.packageLpa) + ' LPA' : esc(row.remark),
-    gap: !row.eligible,
+    figure: row.eligible ? twoDecimals(c.packageLpa) + ' LPA' : '',
+    gap: row.eligible ? '' : esc(row.remark),
+    pencil: !row.eligible,
   };
+}
+
+// ---------- One company against the candidate register ----------
+
+function companyDecision(answer) {
+  const rows = answer.rows;
+  const cleared = [];
+  const blocked = [];
+  for (const row of rows) {
+    if (row.eligible) {
+      cleared.push(studentRow(row));
+    } else {
+      blocked.push(studentRow(row));
+    }
+  }
+  let stampText = 'No candidates cleared';
+  let stampKind = 'bad';
+  if (cleared.length === rows.length && rows.length > 0) {
+    stampText = 'Every candidate cleared';
+    stampKind = 'ok';
+  } else if (cleared.length > 0) {
+    stampText = cleared.length + ' of ' + rows.length + ' cleared';
+    stampKind = 'neutral';
+  }
+  return companyFile(answer.company, stamp(stampText, stampKind), [
+    { label: 'Eligible candidates', value: cleared.length + ' of ' + rows.length },
+  ])
+    + `<p class="verdict-summary"><b>${cleared.length}</b> of ${plural(rows.length, 'candidate', 'candidates')}
+       meet every criterion. ${blocked.length > 0 ? 'The shortfall for each blocked candidate is written below.' : ''}</p>
+      ${twoSides(cleared, blocked, 'candidate', 'candidates')}
+      <div class="actions-row"><a class="btn primary" href="#ranked">Open the ranked list</a></div>`;
 }
 
 // A student row: their figures (a failing one struck through in red) and, on the right,
@@ -85,7 +141,17 @@ function studentRow(row) {
       mark('CGPA ' + twoDecimals(s.cgpa), row.cgpaFails),
       mark(plural(s.activeBacklogs, 'backlog', 'backlogs'), row.backlogsFail),
     ]),
-    figure: row.eligible ? twoDecimals(s.cgpa) : esc(row.remark),
-    gap: !row.eligible,
+    figure: row.eligible ? twoDecimals(s.cgpa) : '',
+    gap: row.eligible ? '' : esc(row.remark),
+    pencil: !row.eligible,
   };
+}
+
+function twoSides(cleared, blocked, one, many) {
+  return `<div class="verdict-grid">
+      ${verdictPanel('clear', 'Eligible', plural(cleared.length, one, many), cleared,
+        `No ${one} cleared every requirement.`)}
+      ${verdictPanel('blocked', 'Not eligible', plural(blocked.length, one, many), blocked,
+        `No ${one} was blocked.`)}
+    </div>`;
 }
